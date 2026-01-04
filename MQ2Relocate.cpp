@@ -14,9 +14,8 @@ PLUGIN_VERSION(2.0);
 CAltAbilityData* AltAbility(const char* szAltName);
 PlayerClient* MyTarget();
 unsigned int MyTargetID();
-PlayerClient* Me();
 void ReloCmd(PlayerClient* pChar, char* szLine);
-void StatusItemCheck(const char* szItemName);
+bool StatusItemCheck(const char* szItemName);
 void TransloCmd(PlayerClient* pChar, char* szLine);
 void UseItem(const char* pItem);
 bool HaveAlias(const std::string& aliasName);
@@ -31,7 +30,7 @@ bool ImDucking();
 bool AltAbilityReady(const char*, const unsigned long TargetID = 0);
 bool Casting();
 bool CastingCheck();
-bool DiscReady(EQ_Spell*);
+bool DiscReady(EQ_Spell* pSpell);
 bool Moving(PlayerClient* pSpawn);
 inline bool InGame();
 int GroupSize();
@@ -40,15 +39,6 @@ char convertoption[MAX_STRING] = { 0 };
 char reloClicky[128] = { 0 };
 bool bAmConverting = false;
 bool needsUsing = false;
-bool canGateClicky = false;
-bool canGateAA = false;
-bool canOriginAA = false;
-bool canLobbyAA = false;
-bool canHarmonicAA = false;
-bool canEvacAA = false;
-bool canTranslocate = false;
-bool canTeleportAA = false;
-bool canGroupEvacAA = false;
 bool bDebugging = true;
 
 uint64_t GlobalLastTimeUsed = GetTickCount64();
@@ -56,6 +46,262 @@ uint64_t GlobalLastTimeUsed = GetTickCount64();
 int iPulse = 0;
 int iPulseDelay = 75;
 int GlobalSkillDelay = 600;
+
+#pragma region ConvertibleItems
+struct TeleportDestination {
+	const char* arg;
+	const char* fullName;
+};
+
+struct ConvertibleTeleportItem {
+	const char* itemPrefix;
+	const TeleportDestination* destinations;
+	int numDestinations;
+};
+
+const TeleportDestination wishingLampDestinations[] = {
+	{ "air", "Wishing Lamp: Zephyr's Flight" },
+	{ "fire", "Wishing Lamp: Palace of Embers" },
+	{ "stone", "Wishing Lamp: The Stone Demesne" },
+};
+const size_t iLampDestinations = std::size(wishingLampDestinations);
+
+const TeleportDestination zueriaSlideDestinations[] = {
+	{ "stonebrunt", "Zueria Slide: Stonebrunt" },
+	{ "dreadlands", "Zueria Slide: Dreadlands" },
+	{ "greatdivide", "Zueria Slide: Great Divide" },
+	{ "nek", "Zueria Slide: Nektulos" },
+	{ "nro", "Zueria Slide: North Ro" },
+	{ "skyfire", "Zueria Slide: Skyfire" },
+};
+const size_t iZueriaSlideDestinations = std::size(zueriaSlideDestinations);
+
+const TeleportDestination aureateFigurineDestinations[] = {
+	{ "aureate", "Empowered Aureate Figurine" },
+	{ "hodstock", "Aureate Figurine" },
+};
+const size_t iAureateFigurineDestinations = std::size(aureateFigurineDestinations);
+
+const ConvertibleTeleportItem convertibleItems[] = {
+	{ "Wishing Lamp", wishingLampDestinations, iLampDestinations },
+	{ "Zueria Slide", zueriaSlideDestinations, iZueriaSlideDestinations },
+	{ "Aureate Figurine", aureateFigurineDestinations, iAureateFigurineDestinations },
+};
+const size_t iNumConvertibleItems = std::size(convertibleItems);
+
+bool HandleConvertibleTeleport(const char* arg) {
+	for (size_t i = 0; i < iNumConvertibleItems; i++) {
+		const ConvertibleTeleportItem& item = convertibleItems[i];
+		// Check if this arg matches any destination for this item
+		for (int j = 0; j < item.numDestinations; j++) {
+			if (ci_equals(arg, item.destinations[j].arg)) {
+				// Check if we have the base item
+				char baseItem[128];
+				sprintf_s(baseItem, "%s", item.itemPrefix);
+
+				if (!FindItemByName(baseItem)) {
+					WriteChatf(PLUGIN_MSG "\arYou do not appear to have a %s.", item.itemPrefix);
+					return false;
+				}
+
+				// Check if we already have the converted destination
+				const char* fullName = item.destinations[j].fullName;
+				if (FindItemByName(fullName, true)) {
+					UseItem(fullName);
+				}
+				else {
+					// Need to convert
+					bAmConverting = true;
+					sprintf_s(convertoption, MAX_STRING, fullName);
+					sprintf_s(reloClicky, 128, baseItem);
+				}
+
+				return true;
+			}
+		}
+	}
+	return false;
+}
+#pragma endregion ConvertibleItems
+
+#pragma region AATeleport
+struct AATeleport {
+	const char* aaName;
+	int altActID;
+	const char* message;
+	bool bNeedTargetName; // For translocate
+}
+
+aaByName[] = {
+	{ "Gate", 1217, "\agRelocating with: \ayGate AA\aw.", false },
+	{ "Origin", 331, "\agRelocating with: \ayOrigin AA\aw.", false },
+	{ "Throne of Heroes", 511, "\agRelocating to \agGuild Lobby\aw with: \ayThrone of Heroes AA\aw.", false },
+	{ "Harmonic Dissonance", 574, "\agRelocating to \agTheater of Blood\aw with: \ayHarmonic Dissonance AA\aw.", false },
+	{ "Teleport", 9704, "\agTeleporting surrounding allies with: \ayTeleport AA\aw.", false },
+	{ "Translocate", 9703, "\agTranslocating \ay%s\aw with: \ayTranslocate AA\aw.", true }
+};
+const size_t iNumAATeleports = std::size(aaByName);
+
+bool ActivateAAByName(const char* name) {
+	for (size_t i = 0; i < iNumAATeleports; i++) {
+		if (ci_equals(aaByName[i].aaName, name)) {
+			if (AltAbility(aaByName[i].aaName) && AltAbility(aaByName[i].aaName)->CurrentRank > 0) {
+				if (AltAbilityReady(aaByName[i].aaName)) {
+					DoCommandf("/alt act %d", aaByName[i].altActID);
+					return true;
+				}
+				else {
+					WriteChatf(PLUGIN_MSG "%s \arisn't ready right now\aw.", aaByName[i].aaName);
+					return false;
+				}
+			}
+			else {
+				WriteChatf(PLUGIN_MSG "\arI don't have the \ay%s \arAA\aw!", aaByName[i].aaName);
+				return false;
+			}
+		}
+	}
+	return false;
+}
+#pragma endregion AATeleport
+
+#pragma region EvacAA
+struct EvacAA {
+	const char* name;
+	int altActID;
+	const char* message;
+}
+
+evacAAs[] = {
+	{ "Stealthy Getaway", 789, "\agSelf Evac with: \ayStealthy Getaway AA\aw." },
+	{ "Abscond", 490, "\agSelf Evac with: \ayAbscond AA\aw." },
+	{ "Egress", 8602, "\agSelf Evac with: \ayEgress AA\aw." },
+	{ "Levant", 2899, "\agSelf Evac with: \ayLevant AA\aw." },
+	{ "Exodus", 43, "\agGroup Evac with: \ayExodus AA\aw." },
+};
+const size_t iNumEvacAAs = std::size(evacAAs);
+#pragma endregion EvacAA
+
+#pragma region SimpleTeleportItems
+struct SimpleItemTeleport {
+	const char* arg;
+	const char* itemName;
+};
+
+const SimpleItemTeleport simpleItems[] = {
+	{ "anchor1", "Primary Anchor Transport Device" },
+	{ "anchor2", "Secondary Anchor Transport Device" },
+	{ "brell", "Mark of Brell" },
+	{ "bronze", "Harbinger's Staff" },
+	{ "crystal", "Froststone Crystal Resonator" },
+	{ "laurion", "Laurion Inn Lute" },
+	{ "nro2", "Northern Desert Outlook Device" },
+	{ "shadow haven", "Lost Turnip Sign" },
+	{ "skyshrine", "Skyshrine Crystal" },
+	{ "umbral", "Umbral Plains Mushroom" },
+	{ "loio", "Broken Spear of Ill Omen" },
+	{ "scarredgrove", "Tunare's Lily" },
+};
+const size_t iSimpleTeleportItems = std::size(simpleItems);
+
+bool HandleSimpleItemTeleport(const char* arg) {
+	for (size_t i = 0; i < iSimpleTeleportItems; i++) {
+		if (ci_equals(arg, simpleItems[i].arg)) {
+			StatusItemCheck(simpleItems[i].itemName);
+			return true;
+		}
+	}
+	return false;
+}
+#pragma endregion SimpleTeleportItems
+
+#pragma region Gate
+const char* gateItems[] = {
+	"Bulwark of Many Portals",
+	"Philter of Major Translocation",
+	"Gate Potion"
+};
+const size_t iNumGateItems = std::size(gateItems);
+
+const char* gateClasses[] = {
+	"CLR", "DRU", "SHM", "NEC", "WIZ", "MAG", "ENC"
+};
+
+bool AmIAGateClass() {
+	const char* playerCode = pLocalPlayer->GetClassThreeLetterCode();
+	if (!playerCode) {
+		return false;
+	}
+
+	return std::any_of(std::begin(gateClasses), std::end(gateClasses),
+		[playerCode](std::string_view gateClass) {
+			return ci_equals(gateClass, playerCode);
+		});
+}
+#pragma endregion Gate
+
+#pragma region PoKItems
+struct pokItem {
+	const char* itemName;
+	bool bNeedQuintessence;
+}
+
+pokItems[] = {
+	{ "Drunkard's Stein", false },
+	{ "Brick of Knowledge", false },
+	{ "The Binden Concerrentia", true },
+	{ "The Fabled Binden Concerrentia", true },
+};
+const size_t iNumPokItems = std::size(pokItems);
+#pragma endregion PoKItems
+
+#pragma region Anchors
+struct AnchorDevice {
+	const char* name;
+	int anchorItemID;
+}
+
+anchors[] = {
+	{ "Primary Anchor Transport Device", 52584 },
+	{ "Secondary Anchor Transport Device", 52585 }
+};
+const size_t iNumAnchors = std::size(anchors);
+
+#pragma endregion Anchors
+
+void Help() {
+	WriteChatf(PLUGIN_MSG "Welcome to MQ2Relocate!");
+	WriteChatf(PLUGIN_MSG "By \agSic\aw & \aoChatWithThisName\aw Exclusively for \arRedGuides\aw.");
+	WriteChatf(PLUGIN_MSG "Valid \aoRelocate\ax options are:\aw");
+	WriteChatf(PLUGIN_MSG "/relocate \agair\aw, \agfire\aw, and \agstone\aw for \ayZephyr's Lamp\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agaureate\aw to use your \ayEmpowered Aureate Figurine\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aghodstock\aw to use your \ayAureate Figurine\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agstonebrunt\aw, \agdreadlands\aw, \aggreatdivide\aw, \agnek\aw, \agnro\aw, and \agskyfire\aw for \ayZueria Slide\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agpok\aw for \ayPlane of Knowledge\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aggate\aw to use your \ayGate AA\aw or \ayTranslocation Potion\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agorigin\aw to use your \ayOrigin AA\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agbrell\aw to use your \ayMark of Brell\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agbronze\aw to use your \ayHarbinger's Staff\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aganchor\aw to use your \ayPrimary \awor \aySecondary Anchor\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aganchor1\aw to use your \ayPrimary Anchor\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aganchor2\aw to use your \aySecondary Anchor\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agfellow\aw or \agfellowship\aw to use your \ayFellowship Insignia\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aglobby\aw to use your \ay Throne of Heroes AA\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agloio\aw to use your \ay Broken Spear of Ill Omen\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agblood\aw to use your \ay Theatre of Blood AA\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agcrystal\aw to use your \ayFroststone Crystal Resonator\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \aglaurion\aw to use your \ayLaurion Inn Lute\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agnro2\aw to use your \ayNorthern Desert Outlook Device\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agumbral\aw to use your \ayUmbral Plains Mushroom\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agshadow haven\aw to use your \ayLost Turnip Sign\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agscarredgrove\aw to use your \ayTunare's Lilly\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agskyshrine\aw to use your \aySkyshrine Crystal\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agevac\aw to use your \ay Group Evac AA\aw (if you are in a group) or your \ay Personal Evac AA\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agteleport\aw to use your \ay AoE Teleport AA\aw.");
+	WriteChatf(PLUGIN_MSG "Valid \aoTranslocate\ax options are:\aw");
+	WriteChatf(PLUGIN_MSG "/translocate\aw to \ayTranslocate\aw your target to their bind.");
+	WriteChatf(PLUGIN_MSG "/translocate\aw \arRedBot\aw to \ayTranslocate\aw \arRedBot\aw to their bind.");
+}
 
 void ReloCmd(PlayerClient* pChar, char* szLine) {
 	if (!InGame()) {
@@ -65,430 +311,194 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 	//Get our parameters
 	char Arg[MAX_STRING] = { 0 };
 	GetMaybeQuotedArg(Arg, MAX_STRING, szLine, 1);
-	if (strlen(Arg)) {
-		char temp[MAX_STRING] = "/useitem ";
+	if (Arg[0] == '\0' || ci_equals(Arg, "help")) {
+		Help();
+		return;
+	}
 
-		if (ci_equals(Arg, "help")) { // Output available arguments for /relocate
-			WriteChatf(PLUGIN_MSG "Welcome to MQ2Relocate!");
-			WriteChatf(PLUGIN_MSG "By \agSic\aw & \aoChatWithThisName\aw Exclusively for \arRedGuides\aw.");
-			WriteChatf(PLUGIN_MSG "Valid \aoRelocate\ax options are:\aw");
-			WriteChatf(PLUGIN_MSG "/relocate \agair\aw, \agfire\aw, and \agstone\aw for \ayZephyr's Lamp\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agstonebrunt\aw, \agdreadlands\aw, \aggreatdivide\aw, \agnek\aw, \agnro\aw, and \agskyfire\aw for \ayZueria Slide\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agpok\aw for \ayPlane of Knowledge\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aggate\aw to use your \ayGate AA\aw or \ayTranslocation Potion\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agorigin\aw to use your \ayOrigin AA\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agbrell\aw to use your \ayMark of Brell\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agbronze\aw to use your \ayHarbinger's Staff\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aganchor\aw to use your \ayPrimary \awor \aySecondary Anchor\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aganchor1\aw to use your \ayPrimary Anchor\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aganchor2\aw to use your \aySecondary Anchor\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agfellow\aw or \agfellowship\aw to use your \ayFellowship Insignia\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aglobby\aw to use your \ay Throne of Heroes AA\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agblood\aw to use your \ay Theatre of Blood AA\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agcrystal\aw to use your \ayFroststone Crystal Resonator\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \aglaurion\aw to use your \ayLaurion Inn Lute\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agnro2\aw to use your \ayNorthern Desert Outlook Device\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agumbral\aw to use your \ayUmbral Plains Mushroom\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agshadow haven\aw to use your \ayLost Turnip Sign\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agskyshrine\aw to use your \aySkyshrine Crystal\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agevac\aw to use your \ay Group Evac AA\aw (if you are in a group) or your \ay Personal Evac AA\aw.");
-			WriteChatf(PLUGIN_MSG "/relocate \agteleport\aw to use your \ay AoE Teleport AA\aw.");
-			WriteChatf(PLUGIN_MSG "Valid \aoTranslocate\ax options are:\aw");
-			WriteChatf(PLUGIN_MSG "/translocate\aw to \ayTranslocate\aw your target to their bind.");
-			WriteChatf(PLUGIN_MSG "/translocate\aw \arRedBot\aw to \ayTranslocate\aw \arRedBot\aw to their bind.");
-			return;
-		}
+	// Try convertible teleport items (Wishing Lamp, Zueria Slide, etc)
+	if (HandleConvertibleTeleport(Arg)) {
+		return;
+	}
 
-		if (ci_equals(Arg, "air") || ci_equals(Arg, "fire") || ci_equals(Arg, "stone")) { // Use Wishing Lamp:
-			const char reloClicky[64] = "Wishing Lamp:";
-			const char air[64] = "Wishing Lamp: Zephyr's Flight";
-			const char fire[64] = "Wishing Lamp: Palace of Embers";
-			const char stone[64] = "Wishing Lamp: The Stone Demesne";
+	// Try simple item teleports (brell, bronze, etc)
+	if (HandleSimpleItemTeleport(Arg)) {
+		return;
+	}
 
-			if (!FindItemByName(reloClicky)) {
-				WriteChatf(PLUGIN_MSG "\arYou do not appear to have a \ayWishing Lamp.");
-				return;
-			}
-
-			if (ci_equals(Arg, "air")) {
-				if (FindItemByName(air)) {
-					strcat_s(temp, air);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", air);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, air);
-				}
-			}
-			else if (ci_equals(Arg, "fire")) {
-				if (FindItemByName(fire)) {
-					strcat_s(temp, fire);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", fire);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, fire);
-				}
-			}
-			else if (ci_equals(Arg, "stone")) {
-				if (FindItemByName(stone)) {
-					strcat_s(temp, stone);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", stone);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, stone);
-				}
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "stonebrunt") || ci_equals(Arg, "dreadlands") || ci_equals(Arg, "nek") || ci_equals(Arg, "greatdivide") || ci_equals(Arg, "nro") || ci_equals(Arg, "skyfire")) { // Zueria Slide
-			const char reloClicky[64] = "Zueria Slide:";
-			const char stonebrunt[64] = "Zueria Slide: Stonebrunt";
-			const char dreadlands[64] = "Zueria Slide: Dreadlands";
-			const char greatdivide[64] = "Zueria Slide: Great Divide";
-			const char nek[64] = "Zueria Slide: Nektulos";
-			const char nro[64] = "Zueria Slide: North Ro";
-			const char skyfire[64] = "Zueria Slide: Skyfire";
-
-			if (!FindItemByName(reloClicky)) {
-				WriteChatf(PLUGIN_MSG "\arYou do not appear to have a Zueria Slide.");
-				return;
-			}
-
-			if (ci_equals(Arg, "stonebrunt")) {
-				if (FindItemByName(stonebrunt)) {
-					strcat_s(temp, stonebrunt);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", stonebrunt);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, stonebrunt);
-				}
-			}
-			else if (ci_equals(Arg, "dreadlands")) {
-				if (FindItemByName(dreadlands)) {
-					strcat_s(temp, dreadlands);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", dreadlands);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, dreadlands);
-				}
-			}
-			else if (ci_equals(Arg, "greatdivide")) {
-				if (FindItemByName(greatdivide)) {
-					strcat_s(temp, greatdivide);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", greatdivide);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, greatdivide);
-				}
-			}
-			else if (ci_equals(Arg, "nek")) {
-				if (FindItemByName(nek)) {
-					strcat_s(temp, nek);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", nek);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, nek);
-				}
-			}
-			else if (ci_equals(Arg, "nro")) {
-				if (FindItemByName(nro)) {
-					strcat_s(temp, nro);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", nro);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, nro);
-				}
-			}
-			else if (ci_equals(Arg, "skyfire")) {
-				if (FindItemByName(skyfire)) {
-					strcat_s(temp, skyfire);
-					EzCommand(temp);
-					WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s ", skyfire);
-				}
-				else {
-					bAmConverting = true;
-					sprintf_s(convertoption, MAX_STRING, skyfire);
-				}
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "nro2")) {
-			const char nro2[64] = "Northern Desert Outlook Device";
-			if (FindItemByName(nro2) && IsClickyReadyByItemName(nro2)) {
-				StatusItemCheck(nro2);
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "pok")) { // Plane of Knowledge
-			if (FindItemByName("Drunkard's Stein") && IsClickyReadyByItemName("Drunkard's Stein")) {
-				sprintf_s(reloClicky, "Drunkard's Stein");
-			}
-			else if (FindItemByName("Brick of Knowledge") && IsClickyReadyByItemName("Brick of Knowledge")) {
-				sprintf_s(reloClicky, "Brick of Knowledge");
-			}
-			else if (FindItemByName("The Binden Concerrentia") && FindItemCountByName("Quintessence of Knowledge") && IsClickyReadyByItemName("The Binden Concerrentia")) {
-				sprintf_s(reloClicky, "The Binden Concerrentia");
-			}
-			else if (FindItemByName("The Fabled Binden Concerrentia") && FindItemCountByName("Quintessence of Knowledge") && IsClickyReadyByItemName("The Fabled Binden Concerrentia")) {
-				sprintf_s(reloClicky, "The Fabled Binden Concerrentia");
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\aoDOH!\ar You don't have a \aypok \arclicky that is ready!");
-				return;
-			}
-
-			if (FindItemByName(reloClicky)) {
+	if (ci_equals(Arg, "pok")) {
+		// we want to use the options that don't require a consumable first
+		for (size_t i = 0; i < iNumPokItems; i++) {
+			if (FindItemByName(pokItems[i].itemName)
+				&& !pokItems[i].bNeedQuintessence
+				&& IsClickyReadyByItemName(pokItems[i].itemName)) {
+				sprintf_s(reloClicky, pokItems[i].itemName);
 				if (UseClickyByItemName(reloClicky)) {
-					//WriteChatf("Casting \ag %s \aw ", reloClicky);
+					return;
 				}
 			}
-			else {
-				// This else for error checking and should never happen.
-				WriteChatf(PLUGIN_MSG "\arI don't have a %s", reloClicky);
-			}
-			return;
 		}
 
-		if (ci_equals(Arg, "gate")) { // Use gate AA if you have it, otherwise try and use a gate potion
-			if (AltAbility("Gate") && AltAbility("Gate")->CurrentRank > 0) {
-				canGateAA = true;
+		// we want to use the options that do require a consumable last
+		for (size_t i = 0; i < iNumPokItems; i++) {
+			if (FindItemByName(pokItems[i].itemName)
+				&& pokItems[i].bNeedQuintessence
+				&& FindItemCountByName("Quintessence of Knowledge")
+				&& IsClickyReadyByItemName(pokItems[i].itemName)) {
+				sprintf_s(reloClicky, pokItems[i].itemName);
+				if (UseClickyByItemName(reloClicky)) {
+					return;
+				}
+			}
+		}
+
+		WriteChatf(PLUGIN_MSG "\aoDOH!\ar You don't have a \aypok \arclicky that is ready!");
+		return;
+	}
+
+	// Gate - AA or clicky
+	if (ci_equals(Arg, "gate")) {
+		if (AmIAGateClass()) {
+			if (ActivateAAByName("Gate")) {
 				return;
 			}
-
-			if (!canGateAA) {
-				// Bulwark of Many portals is a mage summoned item, it has charges, but easy to come by
-				if (FindItemByName("Bulwark of Many Portals")) {
-					canGateClicky = true;
-				}
-				// Check if i have a Philter of Major Translocation
-				else if (FindItemByName("Philter of Major Translocation")) {
-					canGateClicky = true;
-				}
-				// "Gate Potion" is a progression server version
-				else if (FindItemByName("Gate Potion"), true) {
-					canGateClicky = true;
-				}
-				else {
-					WriteChatf(PLUGIN_MSG "\arI don't seem to have the ability to \aygate\ax, nor do you have a \aygate potion\ax!\aw");
-				}
-			}
-			return;
 		}
 
-		if (ci_equals(Arg, "origin")) { // Try and use Origin AA, otherwise try and use Sceptre of Draconic Calling
-			if (AltAbility("Origin") && AltAbility("Origin")->CurrentRank > 0){
-				if (AltAbilityReady("Origin")) {
-					canOriginAA = true;
-				}
-				else {
-					WriteChatf(PLUGIN_MSG "Origin \arisn't ready right now\aw.");
-				}
-
-				if ((pLocalPC->StartingCity == 394) && FindItemByName("Sceptre of Draconic Calling")) {
-					if (IsClickyReadyByItemName("Sceptre of Draconic Calling")) {
-						UseClickyByItemName("Sceptre of Draconic Calling");
-					}
-					else {
-						WriteChatf(PLUGIN_MSG "\aySceptre of Draconic Calling \arisn't ready right now\aw!");
-					}
-				}
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arWe don't have a way to \ayOrigin\ax at the moment\aw.");
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "brell")) { // Mark of Brell for Brell's Rest
-			StatusItemCheck("Mark of Brell");
-			return;
-		}
-
-		if (ci_equals(Arg, "bronze")) { // Harbinger's Staff for City of Bronze
-			StatusItemCheck("Harbinger's Staff");
-			return;
-		}
-
-		if (ci_equals(Arg, "anchor")) { // Use Primary or Secondary Anchor
-			// Not doing a "Find Item" because IsClickyReady function already does that
-			// We are also verifying that we don't have the "anchor" in our inventory by ID 52584 for Primary Anchor
-			if (IsClickyReadyByItemName("Primary Anchor Transport Device") && !FindItemCountByID(52584)) {
-				sprintf_s(reloClicky, "Primary Anchor Transport Device");
-				UseClickyByItemName(reloClicky);
-			}
-			// Not doing a "Find Item" because IsClickyReady function already does that
-			// We are also verifying that we don't have the "anchor" in our inventory by ID 52585 for Secondary Anchor
-			else if (IsClickyReadyByItemName("Secondary Anchor Transport Device") && !FindItemCountByID(52585)) {
-				sprintf_s(reloClicky, "Secondary Anchor Transport Device");
-				UseClickyByItemName(reloClicky);
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arDOH!\aw I don't have an \ayanchor\ax clicky that is ready");
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "anchor1")) { // Use specifically Primary Anchor
-			StatusItemCheck("Primary Anchor Transport Device");
-			return;
-		}
-
-		if (ci_equals(Arg, "anchor2")) { // Use specifically Secondary Anchor
-			StatusItemCheck("Secondary Anchor Transport Device");
-			return;
-		}
-
-		if (ci_equals(Arg, "fellow") || ci_equals(Arg, "fellowship")) { // Use fellowship Insignia
-			if (FindItemByName("Fellowship Registration Insignia")) {
-				if (IsClickyReadyByItemName("Fellowship Registration Insignia")) {
-					if (pChar->HideMode) { // Fellowship insignia requires being visible to use
-						MakeMeVisible(pLocalPlayer, "");
-					}
-					if (pLocalPlayer->Campfire) {
-						UseClickyByItemName("Fellowship Registration Insignia");
-					}
-					else {
-						WriteChatf(PLUGIN_MSG "\arYou do not have a campfire up\aw.");
-					}
-				}
-				else {
-					WriteChatf(PLUGIN_MSG "\ayFellowship Registration Insignia \aris not ready!\aw");
-				}
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arYou do not have a Fellowship Registration Insigna!\aw");
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "lobby")) {
-			if (AltAbility("Throne of Heroes") && AltAbility("Throne of Heroes")->CurrentRank > 0) {
-				if (AltAbilityReady("Throne of Heroes")) {
-					canLobbyAA = true;
-				}
-				else {
-					WriteChatf(PLUGIN_MSG "\ayThrone of Heroes \arisn't ready right now\aw.");
-				}
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arI don't have the \ayThrone of Heroes \arAA\aw!");
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "blood")) {
-			if (AltAbility("Harmonic Dissonance") && AltAbility("Harmonic Dissonance")->CurrentRank > 0) {
-				if (AltAbilityReady("Harmonic Dissonance")) {
-					canHarmonicAA = true;
-				}
-				else {
-					WriteChatf(PLUGIN_MSG "\ayHarmonic Dissonance \arisn't ready right now\aw.");
-				}
-			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arI don't have the \ayHarmonic Dissonance \arAA\aw!");
-			}
-			return;
-		}
-
-		if (ci_equals(Arg, "evac")) { // use evac AA if you have it
-			if (GroupSize() > 1 && AltAbility("Exodus") && AltAbility("Exodus")->CurrentRank > 0 && AltAbilityReady("Exodus")) { // Exodus GROUP evac 43
-				canGroupEvacAA = true;
-			}
-			else if (AltAbility("Egress") && AltAbility("Egress")->CurrentRank > 0 && AltAbilityReady("Egress")) { // Egress SELF evac 8602
-				canEvacAA = true;
-			}
-			else if (AltAbility("Levant") && AltAbility("Levant")->CurrentRank > 0 && AltAbilityReady("Levant")) { // Self Evac
-				canEvacAA = true;
-			}
-			else if (AltAbility("Stealthy Getaway") && AltAbility("Stealthy Getaway")->CurrentRank > 0 && AltAbilityReady("Stealthy Getaway")) { // Self Evac 789
-				canEvacAA = true;
-			}
-			else if (GroupSize() > 1 && AltAbility("Exodus") && AltAbility("Exodus")->CurrentRank > 0 && AltAbilityReady("Exodus")) { // Exodus GROUP evac 43
-				canGroupEvacAA = true;
-			}
-			else if (AltAbility("Abscond") && AltAbility("Abscond")->CurrentRank > 0 && AltAbilityReady("Abscond")) { // Abscond SELF evac
-				canEvacAA = true;
-			}
-			else if (pLocalPC->GetClass() == Druid || pLocalPC->GetClass() == Wizard) { // only Wizards/Druids can use the Di`Zok Escape Staff
-				StatusItemCheck("Di`Zok Escape Staff");
+		for (size_t i = 0; i < iNumGateItems; i++) {
+			if (UseClickyByItemName(gateItems[i])) {
 				return;
 			}
+		}
 
-			if (!canEvacAA && !canGroupEvacAA) {
-				WriteChatf(PLUGIN_MSG "\arI don't seem to have the ability to \ayevac\ax!\aw");
-			}
+		WriteChatf(PLUGIN_MSG "\arI don't seem to have the ability to \aygate\ax, nor do you have a \aygate clicky\ax!\aw");
+		return;
+	}
 
+	// Origin - AA with special Crescent Reach handling
+	if (ci_equals(Arg, "origin")) {
+		if (ActivateAAByName("origin")) {
 			return;
 		}
 
-		if (ci_equals(Arg, "teleport")) {
-			if (AltAbility("Teleport") && AltAbility("Teleport")->CurrentRank > 0) {
-				if (AltAbilityReady("Teleport")) {
-					canTeleportAA = true;
+		// Crescent Reach starter city special case
+		if (pLocalPC->StartingCity == 394 && FindItemByName("Sceptre of Draconic Calling")) {
+			if (IsClickyReadyByItemName("Sceptre of Draconic Calling")) {
+				UseClickyByItemName("Sceptre of Draconic Calling");
+				return;
+			}
+		}
+		
+		WriteChatf(PLUGIN_MSG "\arWe don't have a way to \ayOrigin\ax at the moment\aw.");
+		return;
+	}
+
+	// Anchor - try primary then secondary
+	// anchor1 and anchor2 are handled in SimpleItem
+	if (ci_equals(Arg, "anchor")) {
+		for (size_t i = 0; i < iNumAnchors; i++) {
+			if (IsClickyReadyByItemName(anchors[i].name) && !FindItemCountByID(anchors[i].anchorItemID)) {
+				sprintf_s(reloClicky, anchors[i].name);
+				if (UseClickyByItemName(reloClicky)) {
+					return;
 				}
-				else {
-					WriteChatf(PLUGIN_MSG "Teleport \arisn't ready right now\aw.");
-				}
 			}
-			else {
-				WriteChatf(PLUGIN_MSG "\arI don't have the \ayTeleport \arAA\aw!");
-			}
+		}
+
+		WriteChatf(PLUGIN_MSG "\arDOH!\aw I don't have an \ayanchor\ax clicky that is ready");
+		return;
+	}
+
+	// Fellowship - requires campfire and visibility
+	if (ci_equals(Arg, "fellow") || ci_equals(Arg, "fellowship")) {
+		const char* insignia = "Fellowship Registration Insignia";
+
+		if (!FindItemByName(insignia)) {
+			WriteChatf(PLUGIN_MSG "\arYou do not have a Fellowship Registration Insignia!\aw");
 			return;
 		}
 
-		if (ci_equals(Arg, "crystal")) { // Froststone Crystal Resonator ToV pre-order item
-			StatusItemCheck("Froststone Crystal Resonator");
+		if (!IsClickyReadyByItemName(insignia)) {
+			WriteChatf(PLUGIN_MSG "\ayFellowship Registration Insignia \aris not ready!\aw");
 			return;
 		}
 
-		if (!_stricmp(Arg, "laurion")) { // Laurion Inn LS self clicky
-			StatusItemCheck("Laurion Inn Lute");
+		if (!pLocalPlayer->Campfire) {
+			WriteChatf(PLUGIN_MSG "\arYou do not have a campfire up\aw.");
 			return;
 		}
 
-		if (!_stricmp(Arg, "umbral")) { // Umbral Plains Mushroom ToL self clicky
-			StatusItemCheck("Umbral Plains Mushroom");
-			return;
+		if (pChar->HideMode) {
+			MakeMeVisible(pLocalPlayer, "");
 		}
 
-		if (!_stricmp(Arg, "shadow haven")) { // Lost Turnip Sign NoS self clicky
-			StatusItemCheck("Lost Turnip Sign");
-			return;
-		}
+		UseClickyByItemName(insignia);
+		return;
+	}
 
-		if (!_stricmp(Arg, "skyshrine")) { // Lost Turnip Sign CoV self clicky
-			StatusItemCheck("Skyshrine Crystal");
+	// Lobby AA
+	if (ci_equals(Arg, "lobby")) {
+		ActivateAAByName("lobby");
+		return;
+	}
+
+	// Blood AA
+	if (ci_equals(Arg, "blood")) {
+		if (ActivateAAByName("Harmonic Dissonance")) {
 			return;
 		}
 	}
+
+	// Evac - multiple AA options
+	if (ci_equals(Arg, "evac")) {
+		for (size_t i = 0; i < iNumEvacAAs; i++) {
+			// if we're in a group our size will be 1 or greater
+			// "solo" returns 0
+			const int groupsize = GroupSize();
+			if (groupsize > 0) {
+				if (ActivateAAByName("Exodus")) {
+					return;
+				}
+			}
+
+			if (!groupsize && !ci_equals(evacAAs[i].name, "exodus")) {
+				if (ActivateAAByName(evacAAs[i].name)) {
+					return;
+				}
+			}
+		}
+
+		// we've checked all our other evacs, let's check exodus too so we cover being solo
+		if (ActivateAAByName("Exodus")) {
+			return;
+		}
+
+		// Class-specific item fallback
+		if (pLocalPC->GetClass() == Druid || pLocalPC->GetClass() == Wizard) {
+			StatusItemCheck("Di`Zok Escape Staff");
+			return;
+		}
+
+		WriteChatf(PLUGIN_MSG "\arI don't seem to have the ability to \ayevac\ax!\aw");
+		return;
+	}
+
+	// Teleport AA
+	if (ci_equals(Arg, "teleport")) {
+		if (ActivateAAByName("Teleport")) {
+			return;
+		}
+	}
+
+	// If we got here, invalid argument
 	WriteChatf(PLUGIN_MSG "\arYou didn't provide a valid option for /relocate.\aw");
 	WriteChatf(PLUGIN_MSG "\arPlease do \ao\"\ay/relocate help\ao\"\ax for more information.\aw");
-	return;
 }
 
 void TransloCmd(PlayerClient* pChar, char* szLine) {
 	if (!InGame()) {
 		return;
 	}
+
 	char Arg[MAX_STRING] = { 0 };
 	GetArg(Arg, szLine, 1);
 
@@ -498,144 +508,83 @@ void TransloCmd(PlayerClient* pChar, char* szLine) {
 		return;
 	}
 
-	if (pLocalPC->GetClass() == Wizard) { // If I am a wizard?
-		PlayerClient* me = pLocalPlayer;
-		EQ_Spell* pSpell = GetSpellByName("Translocate");
-		if (!MyTarget()) {
-			if (strlen(Arg) == 0) {
-				WriteChatf(PLUGIN_MSG "\arPlease provide a target for \aytranslocate\aw.");
-				WriteChatf(PLUGIN_MSG "\arYou can physically target a player, or provide a name like: \ag/translocate RedBot\aw.");
-				return;
-			}
-			else {
-				//Let us see if we can find the target that was provided as an argument.
-				PlayerClient* desiredTarget = GetSpawnByName(Arg);
-				bool haveAA = false;
-				if (pSpell && AltAbility(pSpell->Name) && AltAbility(pSpell->Name)->CurrentRank > 0) {
-					haveAA = true;
-				}
-
-				if (!desiredTarget) {
-					WriteChatf(PLUGIN_MSG "\arI can't find a player with the name \ay%s\aw", Arg);
-					return;
-				}
-				if (!haveAA) {
-					WriteChatf(PLUGIN_MSG "\arI don't have the AA Translocate");
-					return;
-				}
-				if (!me) {
-					WriteChatf(PLUGIN_MSG "\arI'm not in game, knock that off!");
-					return;
-				}
-
-				if (desiredTarget && me && GetDistance3D(desiredTarget->X, desiredTarget->Y, desiredTarget->Z, me->X, me->Y, me->Z) > pSpell->Range) {
-					WriteChatf(PLUGIN_MSG "\arIt seems \ay%s\aw is out of range of \ay%s\aw.", Arg, pSpell->Name);
-				}
-
-				pTarget = desiredTarget;
-
-				if (!MyTarget()) {
-					WriteChatf(PLUGIN_MSG "\arWe do not have a target.");
-				}
-				else if (MyTarget() && MyTarget()->Type != SPAWN_PLAYER) {
-					WriteChatf(PLUGIN_MSG "\ay%s\aw \aris not a Player!\aw", MyTarget()->Type);
-				}
-				else if (MyTargetID() == Me()->SpawnID) {
-					WriteChatf(PLUGIN_MSG "\arYou can't translocate yourself, knock it off!");
-				}
-				else {
-					canTranslocate = true;
-				}
-				return;
-			}
-		}
-		else {
-			if (strlen(Arg) == 0) {
-				PlayerClient* desiredTarget = MyTarget();
-				if (desiredTarget && me && GetDistance3D(desiredTarget->X, desiredTarget->Y, desiredTarget->Z, me->X, me->Y, me->Z) > pSpell->Range) {
-					WriteChatf(PLUGIN_MSG "\arIt seems \ay%s\aw \aris out of range of \ay%s\aw.", MyTarget()->Name, pSpell->Name);
-					return;
-				}
-
-				if (MyTarget()->Type != SPAWN_PLAYER) {
-					WriteChatf(PLUGIN_MSG "\ay%s\aw \aris not a Player!\aw", MyTarget()->Name);
-					return;
-				}
-
-				if (MyTargetID() == Me()->SpawnID) {
-					WriteChatf(PLUGIN_MSG "\arYou can't translocate yourself, knock it off!\aw");
-					return;
-				}
-
-				canTranslocate = true;
-				return;
-			}
-			else {
-				PlayerClient* desiredTarget = GetSpawnByName(Arg);
-				if (!desiredTarget) {
-					WriteChatf(PLUGIN_MSG "\arI can't find a player with the name >>> \ay%s\ar <<<\aw.", Arg);
-					return;
-				}
-
-				if (desiredTarget && desiredTarget->Type != SPAWN_PLAYER) {
-					WriteChatf(PLUGIN_MSG "\ay%s\aw \aris not a player.\aw", desiredTarget);
-					return;
-				}
-
-				if (desiredTarget->SpawnID == Me()->SpawnID) {
-					WriteChatf(PLUGIN_MSG "\arYou can't translocate yourself, knock it off!\aw");
-					return;
-				}
-
-				if (desiredTarget && me && GetDistance3D(desiredTarget->X, desiredTarget->Y, desiredTarget->Z, me->X, me->Y, me->Z) > pSpell->Range) {
-					WriteChatf(PLUGIN_MSG "\arIt seems \ay%s\ar is out of range of \ay%s\aw.", Arg, pSpell->Name);
-					return;
-				}
-
-				pTarget = desiredTarget;
-
-				if (!MyTarget()) {
-					WriteChatf("\arWe do not have a target.");
-					return;
-				}
-
-				if (MyTarget()->Type != SPAWN_PLAYER) {
-					WriteChatf(PLUGIN_MSG "\ay%s\aw \aris not a Player!\aw", MyTarget()->Name);
-					return;
-				}
-
-				canTranslocate = true;
-				return;
-			}
-		}
-
+	if (pLocalPC->GetClass() != Wizard) {
+		WriteChatf(PLUGIN_MSG "\arYou are not a Wizard! No Translocate for you\aw!");
+		return;
 	}
-	WriteChatf(PLUGIN_MSG "\arYou are not a Wizard! No Translocate for you\aw!");
+
+	EQ_Spell* pSpell = GetSpellByName("Translocate");
+
+	if (!pSpell) {
+		WriteChatf(PLUGIN_MSG "\arCouldn't find Translocate spell!\aw");
+		return;
+	}
+
+	const bool haveAA = AltAbility(pSpell->Name) && AltAbility(pSpell->Name)->CurrentRank > 0;
+	if (!haveAA) {
+		WriteChatf(PLUGIN_MSG "\arI don't have the AA Translocate");
+		return;
+	}
+
+	PlayerClient* desiredTarget = nullptr;
+
+	// Determine target - from argument or current target
+	if (Arg[0] != '\0') {
+		desiredTarget = GetSpawnByName(Arg);
+		if (!desiredTarget) {
+			WriteChatf(PLUGIN_MSG "\arI can't find a player with the name \ay%s\aw", Arg);
+			return;
+		}
+	}
+	else if (MyTarget()) {
+		desiredTarget = MyTarget();
+	}
+	else {
+		WriteChatf(PLUGIN_MSG "\arPlease provide a target for \aytranslocate\aw.");
+		WriteChatf(PLUGIN_MSG "\arYou can physically target a player, or provide a name like: \ag/translocate RedBot\aw.");
+		return;
+	}
+
+	// Validate target
+	if (desiredTarget->Type != SPAWN_PLAYER) {
+		WriteChatf(PLUGIN_MSG "\ay%s\aw \aris not a Player!\aw", desiredTarget->Name);
+		return;
+	}
+
+	if (desiredTarget->SpawnID == pLocalPlayer->SpawnID) {
+		WriteChatf(PLUGIN_MSG "\arYou can't translocate yourself, knock it off!\aw");
+		return;
+	}
+
+	// Check range
+	if (GetDistance3D(desiredTarget->X, desiredTarget->Y, desiredTarget->Z, pLocalPlayer->X, pLocalPlayer->Y, pLocalPlayer->Z) > pSpell->Range) {
+		WriteChatf(PLUGIN_MSG "\arIt seems \ay%s\aw is out of range of \ay%s\aw.", desiredTarget->Name, pSpell->Name);
+		return;
+	}
+
+	pTarget = desiredTarget;
 }
 
 bool HaveAlias(const std::string& aliasName) {
 	const std::string alias = GetPrivateProfileString("Aliases", aliasName, "None", gPathMQini);
-	if (alias == "None") {
-		return false;
-	}
-
-	return true;
+	return alias != "None";
 }
 
 PLUGIN_API void InitializePlugin() {
-	if (HaveAlias("/relocate")) { // Check our aliases
-		WriteChatf(PLUGIN_MSG "\arIt appears you already have an Alias for \ap/relocate\ar  please type \"\ay/alias /relocate delete\ar\" then reload this plugin.");
+	if (HaveAlias("/relocate")) {
+		WriteChatf(PLUGIN_MSG "\arIt appears you already have an Alias for \ap/relocate\ar please type \"\ay/alias /relocate delete\ar\" then reload this plugin.");
 		EzCommand("/timed 10 /plugin MQ2Relocate Unload");
+		return;
 	}
 
-	if (HaveAlias("/translocate")) { // Check our aliases
-		WriteChatf(PLUGIN_MSG "\arIt appears you already have an Alias for \ap/translocate\ar  please type \"\ay/alias /translocate delete\ar\" then reload this plugin.");
+	if (HaveAlias("/translocate")) {
+		WriteChatf(PLUGIN_MSG "\arIt appears you already have an Alias for \ap/translocate\ar please type \"\ay/alias /translocate delete\ar\" then reload this plugin.");
 		EzCommand("/timed 10 /plugin MQ2Relocate Unload");
+		return;
 	}
-	else {
-		AddCommand("/relocate", ReloCmd, false, true, true);
-		AddCommand("/translocate", TransloCmd, false, true, true);
-	}
+
+	AddCommand("/relocate", ReloCmd, false, true, true);
+	AddCommand("/translocate", TransloCmd, false, true, true);
 }
 
 PLUGIN_API void ShutdownPlugin() {
@@ -649,13 +598,12 @@ PLUGIN_API void OnPulse() {
 	}
 	iPulse = 0;
 
-	//Base Cases
 	if (!InGame()) {
 		return;
 	}
 
-	//DON'T FORGET TO CHANGE THE FREAKING BASE CASES SO THAT YOU ACTUALLY CONTINUE INTO THE FUNCTION! (WTB back many minutes of my life)
-	if (!strlen(convertoption) && !bAmConverting && !needsUsing && !canGateClicky && !canGateAA && !canOriginAA && !canLobbyAA && !canHarmonicAA && !canEvacAA && !canGroupEvacAA && !canTranslocate && !canTeleportAA) {
+	// Base case - nothing to do
+	if (convertoption[0] == '\0' && !bAmConverting && !needsUsing) {
 		return;
 	}
 
@@ -666,103 +614,46 @@ PLUGIN_API void OnPulse() {
 	char temp[MAX_STRING] = "";
 
 	if (bAmConverting) {
-		if (!FindItemByName(convertoption) && FindItemByName(reloClicky)) {
-			sprintf_s(temp, "/convertitem %s", convertoption);
-			WriteChatf(PLUGIN_MSG "Converting Item"); // Debug purposes
+		// convertoption needs a bExact and reloClicky needs !bExact
+		if (!FindItemByName(convertoption, true) && FindItemByName(reloClicky)) {
+			sprintf_s(temp, "/convertitem \"%s\"", reloClicky);
+			const char* fullReloItemName = FindItemByName(reloClicky)->GetName();
+			WriteChatf(PLUGIN_MSG "Converting Item: \ay%s \awto \ag%s", fullReloItemName, convertoption);
 			EzCommand(temp);
 		}
 		else {
-			//Converting is done at this point and I need to swap to using the item.
 			bAmConverting = false;
 			needsUsing = true;
 		}
 	}
 
-	if (needsUsing && FindItemByName(convertoption)) {
-		// This is where I trigger the usage of the converted item.
-		sprintf_s(temp, "/useitem \"%s\"", convertoption);
-		EzCommand(temp);
-		WriteChatf(PLUGIN_MSG "\agRelocating with: \ag%s\aw", convertoption);
-		needsUsing = false; // Turn off needsusing, because i've used it.
-		sprintf_s(convertoption, ""); // Clear the convertitem string so that it's blank and ready for modification again.
+	if (needsUsing && FindItemByName(convertoption, true)) {
+		UseItem(convertoption);
+		needsUsing = false;
+		sprintf_s(convertoption, "");
+	}
+}
+
+PLUGIN_API void SetGameState(unsigned long GameState) {
+	if (GameState != GAMESTATE_INGAME) {
+		bAmConverting = false;
+		needsUsing = false;
+		sprintf_s(convertoption, "");
+	}
+}
+
+bool StatusItemCheck(const char* szItemName) {
+	if (!FindItemByName(szItemName)) {
+		WriteChatf(PLUGIN_MSG "\arYou do not have a \ay%s\aw!", szItemName);
+		return false;
 	}
 
-	if (canGateAA) {
-		WriteChatf(PLUGIN_MSG "\agRelocating with: \ayGate AA\aw.");
-		EzCommand("/alt act 1217");
-		canGateAA = false;
+	if (!IsClickyReadyByItemName(szItemName)) {
+		WriteChatf(PLUGIN_MSG "%s \aris not ready\aw!", szItemName);
+		return false;
 	}
 
-	if (canGateClicky) {
-		if (UseClickyByItemName("Philter of Major Translocation")) {
-			canGateClicky = false;
-		}
-		else if (UseClickyByItemName("Gate Potion")) {
-			canGateClicky = false;
-		}
-	}
-
-	if (canOriginAA) {
-		WriteChatf(PLUGIN_MSG "\agRelocating with: \ayOrigin AA\aw.");
-		EzCommand("/alt act 331");
-		canOriginAA = false;
-	}
-
-	if (canLobbyAA) {
-		WriteChatf(PLUGIN_MSG "\agRelocating to \agGuild Lobby\aw with: \ayThrone of Heroes AA\aw.");
-		EzCommand("/alt act 511");
-		canLobbyAA = false;
-	}
-
-	if (canHarmonicAA) {
-		WriteChatf(PLUGIN_MSG "\agRelocating to \agTheater of Blood\aw with: \ayHarmonic Dissonance AA\aw.");
-		EzCommand("/alt act 574");
-		canHarmonicAA = false;
-	}
-
-	if (canEvacAA) { // Check each evac AA
-		if (AltAbilityReady("Steathly Getaway")) {
-			WriteChatf(PLUGIN_MSG "\agSelf Evac with: \ayStealthy Getaway AA\aw.");
-			EzCommand("/alt act 789");
-			canEvacAA = false;
-		}
-
-		if (AltAbilityReady("Abscond")) {
-			WriteChatf(PLUGIN_MSG "\agSelf Evac with: \ayAbscond AA\aw.");
-			EzCommand("/alt act 490");
-			canEvacAA = false;
-		}
-
-		if (AltAbilityReady("Egress")) {
-			WriteChatf("\agSelf Evac with: \ayEgress AA\aw.");
-			EzCommand("/alt act 8602");
-			canEvacAA = false;
-		}
-
-		if (AltAbilityReady("Levant")) {
-			WriteChatf(PLUGIN_MSG "\agSelf Evac with: \ayLevant AA\aw.");
-			EzCommand("/alt act 2899");
-			canEvacAA = false;
-		}
-	}
-
-	if (canGroupEvacAA) { // Check each evac AA
-		WriteChatf(PLUGIN_MSG "\agGroup Evac with: \ayExodus AA\aw.");
-		EzCommand("/alt act 43");
-		canGroupEvacAA = false;
-	}
-
-	if (canTranslocate) {
-		WriteChatf(PLUGIN_MSG "\agTranslocating \ay%s\aw with: \ayTranslocate AA\aw.", pTarget->Name);
-		EzCommand("/alt act 9703");
-		canTranslocate = false;
-	}
-
-	if (canTeleportAA) {
-		WriteChatf(PLUGIN_MSG "\agTeleporting surrounding allies with: \ayTeleport AA\aw.");
-		EzCommand("/alt act 9704");
-		canTeleportAA = false;
-	}
+	return UseClickyByItemName(szItemName);
 }
 
 bool UseClickyByItemName(const char* pItem) {
@@ -780,46 +671,13 @@ bool UseClickyByItemName(const char* pItem) {
 bool IsClickyReadyByItemName(const char* pItem) {
 	if (ItemClient* item = FindItemByName(pItem)) {
 		if (EQ_Spell* itemSpell = GetSpellByID(item->GetSpellID(ItemSpellType_Clicky))) {
-			if (ItemReady(item->GetName())) {
-				return true;
-			}
+			return ItemReady(item->GetName());
 		}
 	}
 	return false;
 }
-
 bool IsTargetPlayer() {
 	return pTarget && pTarget->Type == SPAWN_PLAYER;
-}
-
-PLUGIN_API void SetGameState(unsigned long GameState) {
-	if (GameState != GAMESTATE_INGAME) {
-		if (bAmConverting) {
-			bAmConverting = false;
-		}
-
-		if (needsUsing) {
-			needsUsing = false;
-		}
-
-		if (strlen(convertoption)) {
-			sprintf_s(convertoption, "");
-		}
-	}
-}
-
-void StatusItemCheck(const char* szItemName) {
-	if (FindItemByName(szItemName)) {
-		if (IsClickyReadyByItemName(szItemName)) {
-			UseClickyByItemName(szItemName);
-			return;
-		}
-		else {
-			WriteChatf(PLUGIN_MSG "%s \aris not ready\aw!", szItemName);
-			return;
-		}
-	}
-	WriteChatf(PLUGIN_MSG "\arYou do not have a \ay%s\aw!", szItemName);
 }
 
 inline bool InGame() {
@@ -838,33 +696,26 @@ CAltAbilityData* AltAbility(const char* szAltName) {
 	}
 	return nullptr;
 }
-
 void BardStopSinging() {
-	if (Me()->GetClass() == Bard) {
+	if (pLocalPlayer->GetClass() == Bard) {
 		EzCommand("/stopsong");
-
 		if (IsPluginLoaded("mq2twist")) {
 			EzCommand("/twist off");
 		}
 		WriteChatf(PLUGIN_MSG "We are going to /stopsong and /twist off, to use our relocate items.");
 	}
 }
-
 bool CastingCheck() {
 	if (pLocalPlayer->GetClass() == Bard) {
 		BardStopSinging();
+		return false;
 	}
-	else if (Casting()) {
-		return true;
-	}
-	return false;
+	return Casting();
 }
-
 bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 	if (!InGame() || !pLocalPlayer || GlobalLastTimeUsed >= GetTickCount64() || IsSpellBookOpen() || IAmDead()) {
 		return false;
 	}
-
 	if (CastingCheck()) {
 		return false;
 	}
@@ -875,8 +726,7 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 				if (ci_equals(szLine, pName)) {
 					if (pAbility->SpellID != -1) {
 						if (EQ_Spell* myAltAbility = GetSpellByID(pAbility->SpellID)) {
-							//Am I in motion?
-							if (myAltAbility->CastTime && Moving(Me())) {
+							if (myAltAbility->CastTime && Moving(pLocalPlayer)) {
 								return false;
 							}
 							if (DiscReady(myAltAbility)) {
@@ -892,10 +742,8 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 }
 
 int GroupSize() {
-	if (pLocalPC) {
-		if (pLocalPC->Group) {
-			return pLocalPC->Group->GetNumberOfMembers();
-		}
+	if (pLocalPC && pLocalPC->Group) {
+		return pLocalPC->Group->GetNumberOfMembers();
 	}
 	return 0;
 }
@@ -929,7 +777,6 @@ bool ItemReady(const char* szItem) {
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return false;
 	}
-
 	if (pLocalPC->GetClass() != Bard && Casting()) {
 		return false;
 	}
@@ -945,18 +792,15 @@ bool ItemReady(const char* szItem) {
 
 	return false;
 }
-
 void UseItem(const char* pItem) {
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return;
 	}
-
 	char temp[MAX_STRING] = "/useitem \"";
 	strcat_s(temp, MAX_STRING, pItem);
-	char temp2[MAX_STRING] = "\"";
-	strcat_s(temp, MAX_STRING, temp2);
+	strcat_s(temp, MAX_STRING, "\"");
 	EzCommand(temp);
-	WriteChatf(PLUGIN_MSG "Using Item: \ay%s", pItem);
+	WriteChatf(PLUGIN_MSG "\agRelocating with: \ay%s", pItem);
 	GlobalLastTimeUsed = GetTickCount64() + GlobalSkillDelay;
 }
 
@@ -976,7 +820,6 @@ bool DiscReady(EQ_Spell* pSpell) {
 	if (!InGame()) {
 		return false;
 	}
-
 	time_t timeNow = time(NULL);
 
 	if (pLocalPC->GetCombatAbilityTimer(pSpell->ReuseTimerIndex, pSpell->SpellGroup) < timeNow) {
