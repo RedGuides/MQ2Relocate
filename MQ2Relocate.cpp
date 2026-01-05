@@ -14,14 +14,14 @@ PLUGIN_VERSION(2.0);
 CAltAbilityData* AltAbility(const char* szAltName);
 PlayerClient* MyTarget();
 unsigned int MyTargetID();
-void ReloCmd(PlayerClient* pChar, char* szLine);
+void ReloCmd(const PlayerClient* pChar, const char* szLine);
+void TransloCmd(const PlayerClient* pChar, const char* szLine);
 bool StatusItemCheck(const char* szItemName);
-void TransloCmd(PlayerClient* pChar, char* szLine);
 void UseItem(const char* pItem);
 bool HaveAlias(const std::string& aliasName);
 bool UseClickyByItemName(const char* pItem);
 bool IAmDead();
-bool Invis(PlayerClient* pSpawn);
+bool Invis(const PlayerClient* pSpawn);
 bool IsClickyReadyByItemName(const char* pItem);
 bool IsSpellBookOpen();
 bool IsTargetPlayer();
@@ -30,7 +30,7 @@ bool ImDucking();
 bool AltAbilityReady(const char*, const unsigned long TargetID = 0);
 bool Casting();
 bool CastingCheck();
-bool DiscReady(EQ_Spell* pSpell);
+bool DiscReady(const EQ_Spell* pSpell);
 bool Moving(PlayerClient* pSpawn);
 inline bool InGame();
 int GroupSize();
@@ -59,14 +59,14 @@ struct ConvertibleTeleportItem {
 	int numDestinations;
 };
 
-const TeleportDestination wishingLampDestinations[] = {
+constexpr TeleportDestination wishingLampDestinations[] = {
 	{ "air", "Wishing Lamp: Zephyr's Flight" },
 	{ "fire", "Wishing Lamp: Palace of Embers" },
 	{ "stone", "Wishing Lamp: The Stone Demesne" },
 };
-const size_t iLampDestinations = std::size(wishingLampDestinations);
+constexpr size_t iLampDestinations = std::size(wishingLampDestinations);
 
-const TeleportDestination zueriaSlideDestinations[] = {
+constexpr TeleportDestination zueriaSlideDestinations[] = {
 	{ "stonebrunt", "Zueria Slide: Stonebrunt" },
 	{ "dreadlands", "Zueria Slide: Dreadlands" },
 	{ "greatdivide", "Zueria Slide: Great Divide" },
@@ -74,32 +74,28 @@ const TeleportDestination zueriaSlideDestinations[] = {
 	{ "nro", "Zueria Slide: North Ro" },
 	{ "skyfire", "Zueria Slide: Skyfire" },
 };
-const size_t iZueriaSlideDestinations = std::size(zueriaSlideDestinations);
+constexpr size_t iZueriaSlideDestinations = std::size(zueriaSlideDestinations);
 
-const TeleportDestination aureateFigurineDestinations[] = {
+constexpr TeleportDestination aureateFigurineDestinations[] = {
 	{ "aureate", "Empowered Aureate Figurine" },
 	{ "hodstock", "Aureate Figurine" },
 };
-const size_t iAureateFigurineDestinations = std::size(aureateFigurineDestinations);
+constexpr size_t iAureateFigurineDestinations = std::size(aureateFigurineDestinations);
 
-const ConvertibleTeleportItem convertibleItems[] = {
+constexpr ConvertibleTeleportItem convertibleItems[] = {
 	{ "Wishing Lamp", wishingLampDestinations, iLampDestinations },
 	{ "Zueria Slide", zueriaSlideDestinations, iZueriaSlideDestinations },
 	{ "Aureate Figurine", aureateFigurineDestinations, iAureateFigurineDestinations },
 };
-const size_t iNumConvertibleItems = std::size(convertibleItems);
+constexpr size_t iNumConvertibleItems = std::size(convertibleItems);
 
 bool HandleConvertibleTeleport(const char* arg) {
-	for (size_t i = 0; i < iNumConvertibleItems; i++) {
-		const ConvertibleTeleportItem& item = convertibleItems[i];
+	for (const auto& item : convertibleItems) {
 		// Check if this arg matches any destination for this item
 		for (int j = 0; j < item.numDestinations; j++) {
 			if (ci_equals(arg, item.destinations[j].arg)) {
 				// Check if we have the base item
-				char baseItem[128];
-				sprintf_s(baseItem, "%s", item.itemPrefix);
-
-				if (!FindItemByName(baseItem)) {
+				if (!FindItemByName(item.itemPrefix)) {
 					WriteChatf(PLUGIN_MSG "\arYou do not appear to have a %s.", item.itemPrefix);
 					return false;
 				}
@@ -113,7 +109,7 @@ bool HandleConvertibleTeleport(const char* arg) {
 					// Need to convert
 					bAmConverting = true;
 					sprintf_s(convertoption, MAX_STRING, fullName);
-					sprintf_s(reloClicky, 128, baseItem);
+					sprintf_s(reloClicky, 128, item.itemPrefix);
 				}
 
 				return true;
@@ -125,7 +121,7 @@ bool HandleConvertibleTeleport(const char* arg) {
 #pragma endregion ConvertibleItems
 
 #pragma region AATeleport
-struct AATeleport {
+static struct AATeleport {
 	const char* aaName;
 	int altActID;
 	const char* message;
@@ -140,23 +136,24 @@ aaByName[] = {
 	{ "Teleport", 9704, "\agTeleporting surrounding allies with: \ayTeleport AA\aw.", false },
 	{ "Translocate", 9703, "\agTranslocating \ay%s\aw with: \ayTranslocate AA\aw.", true }
 };
-const size_t iNumAATeleports = std::size(aaByName);
+
+constexpr size_t iNumAATeleports = std::size(aaByName);
 
 bool ActivateAAByName(const char* name) {
-	for (size_t i = 0; i < iNumAATeleports; i++) {
-		if (ci_equals(aaByName[i].aaName, name)) {
-			if (AltAbility(aaByName[i].aaName) && AltAbility(aaByName[i].aaName)->CurrentRank > 0) {
-				if (AltAbilityReady(aaByName[i].aaName)) {
-					DoCommandf("/alt act %d", aaByName[i].altActID);
+	for(const auto& i : aaByName) {
+		if (ci_equals(i.aaName, name)) {
+			if (AltAbility(i.aaName) && AltAbility(i.aaName)->CurrentRank > 0) {
+				if (AltAbilityReady(i.aaName)) {
+					DoCommandf("/alt act %d", i.altActID);
 					return true;
 				}
 				else {
-					WriteChatf(PLUGIN_MSG "%s \arisn't ready right now\aw.", aaByName[i].aaName);
+					WriteChatf(PLUGIN_MSG "%s \arisn't ready right now\aw.", i.aaName);
 					return false;
 				}
 			}
 			else {
-				WriteChatf(PLUGIN_MSG "\arI don't have the \ay%s \arAA\aw!", aaByName[i].aaName);
+				WriteChatf(PLUGIN_MSG "\arI don't have the \ay%s \arAA\aw!", i.aaName);
 				return false;
 			}
 		}
@@ -166,7 +163,7 @@ bool ActivateAAByName(const char* name) {
 #pragma endregion AATeleport
 
 #pragma region EvacAA
-struct EvacAA {
+static struct EvacAA {
 	const char* name;
 	int altActID;
 	const char* message;
@@ -179,7 +176,8 @@ evacAAs[] = {
 	{ "Levant", 2899, "\agSelf Evac with: \ayLevant AA\aw." },
 	{ "Exodus", 43, "\agGroup Evac with: \ayExodus AA\aw." },
 };
-const size_t iNumEvacAAs = std::size(evacAAs);
+
+constexpr size_t iNumEvacAAs = std::size(evacAAs);
 #pragma endregion EvacAA
 
 #pragma region SimpleTeleportItems
@@ -188,7 +186,7 @@ struct SimpleItemTeleport {
 	const char* itemName;
 };
 
-const SimpleItemTeleport simpleItems[] = {
+constexpr SimpleItemTeleport simpleItems[] = {
 	{ "anchor1", "Primary Anchor Transport Device" },
 	{ "anchor2", "Secondary Anchor Transport Device" },
 	{ "brell", "Mark of Brell" },
@@ -202,28 +200,25 @@ const SimpleItemTeleport simpleItems[] = {
 	{ "loio", "Broken Spear of Ill Omen" },
 	{ "scarredgrove", "Tunare's Lily" },
 };
-const size_t iSimpleTeleportItems = std::size(simpleItems);
+constexpr size_t iSimpleTeleportItems = std::size(simpleItems);
 
 bool HandleSimpleItemTeleport(const char* arg) {
-	for (size_t i = 0; i < iSimpleTeleportItems; i++) {
-		if (ci_equals(arg, simpleItems[i].arg)) {
-			StatusItemCheck(simpleItems[i].itemName);
-			return true;
-		}
-	}
-	return false;
+	return std::any_of(std::begin(simpleItems), std::end(simpleItems),
+	[arg](const SimpleItemTeleport& simpleItem) {
+		return ci_equals(simpleItem.arg, arg);
+		});
 }
 #pragma endregion SimpleTeleportItems
 
 #pragma region Gate
-const char* gateItems[] = {
+constexpr char* gateItems[] = {
 	"Bulwark of Many Portals",
 	"Philter of Major Translocation",
 	"Gate Potion"
 };
-const size_t iNumGateItems = std::size(gateItems);
+constexpr size_t iNumGateItems = std::size(gateItems);
 
-const char* gateClasses[] = {
+constexpr char* gateClasses[] = {
 	"CLR", "DRU", "SHM", "NEC", "WIZ", "MAG", "ENC"
 };
 
@@ -234,14 +229,14 @@ bool AmIAGateClass() {
 	}
 
 	return std::any_of(std::begin(gateClasses), std::end(gateClasses),
-		[playerCode](std::string_view gateClass) {
+		[playerCode](const std::string_view gateClass) {
 			return ci_equals(gateClass, playerCode);
 		});
 }
 #pragma endregion Gate
 
 #pragma region PoKItems
-struct pokItem {
+static struct pokItem {
 	const char* itemName;
 	bool bNeedQuintessence;
 }
@@ -252,11 +247,12 @@ pokItems[] = {
 	{ "The Binden Concerrentia", true },
 	{ "The Fabled Binden Concerrentia", true },
 };
-const size_t iNumPokItems = std::size(pokItems);
+
+constexpr size_t iNumPokItems = std::size(pokItems);
 #pragma endregion PoKItems
 
 #pragma region Anchors
-struct AnchorDevice {
+static struct AnchorDevice {
 	const char* name;
 	int anchorItemID;
 }
@@ -265,7 +261,8 @@ anchors[] = {
 	{ "Primary Anchor Transport Device", 52584 },
 	{ "Secondary Anchor Transport Device", 52585 }
 };
-const size_t iNumAnchors = std::size(anchors);
+
+constexpr size_t iNumAnchors = std::size(anchors);
 
 #pragma endregion Anchors
 
@@ -303,7 +300,7 @@ void Help() {
 	WriteChatf(PLUGIN_MSG "/translocate\aw \arRedBot\aw to \ayTranslocate\aw \arRedBot\aw to their bind.");
 }
 
-void ReloCmd(PlayerClient* pChar, char* szLine) {
+void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 	if (!InGame()) {
 		return;
 	}
@@ -328,11 +325,11 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 
 	if (ci_equals(Arg, "pok")) {
 		// we want to use the options that don't require a consumable first
-		for (size_t i = 0; i < iNumPokItems; i++) {
-			if (FindItemByName(pokItems[i].itemName)
-				&& !pokItems[i].bNeedQuintessence
-				&& IsClickyReadyByItemName(pokItems[i].itemName)) {
-				sprintf_s(reloClicky, pokItems[i].itemName);
+		for(const auto& pokItem : pokItems) {
+			if (FindItemByName(pokItem.itemName)
+				&& !pokItem.bNeedQuintessence
+				&& IsClickyReadyByItemName(pokItem.itemName)) {
+				sprintf_s(reloClicky, pokItem.itemName);
 				if (UseClickyByItemName(reloClicky)) {
 					return;
 				}
@@ -340,12 +337,12 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 		}
 
 		// we want to use the options that do require a consumable last
-		for (size_t i = 0; i < iNumPokItems; i++) {
-			if (FindItemByName(pokItems[i].itemName)
-				&& pokItems[i].bNeedQuintessence
+		for(const auto& pokItem : pokItems) {
+			if (FindItemByName(pokItem.itemName)
+				&& pokItem.bNeedQuintessence
 				&& FindItemCountByName("Quintessence of Knowledge")
-				&& IsClickyReadyByItemName(pokItems[i].itemName)) {
-				sprintf_s(reloClicky, pokItems[i].itemName);
+				&& IsClickyReadyByItemName(pokItem.itemName)) {
+				sprintf_s(reloClicky, pokItem.itemName);
 				if (UseClickyByItemName(reloClicky)) {
 					return;
 				}
@@ -364,8 +361,8 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 			}
 		}
 
-		for (size_t i = 0; i < iNumGateItems; i++) {
-			if (UseClickyByItemName(gateItems[i])) {
+		for(auto& gateItem : gateItems) {
+			if (UseClickyByItemName(gateItem)) {
 				return;
 			}
 		}
@@ -395,9 +392,9 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 	// Anchor - try primary then secondary
 	// anchor1 and anchor2 are handled in SimpleItem
 	if (ci_equals(Arg, "anchor")) {
-		for (size_t i = 0; i < iNumAnchors; i++) {
-			if (IsClickyReadyByItemName(anchors[i].name) && !FindItemCountByID(anchors[i].anchorItemID)) {
-				sprintf_s(reloClicky, anchors[i].name);
+		for(const auto& anchor : anchors) {
+			if (IsClickyReadyByItemName(anchor.name) && !FindItemCountByID(anchor.anchorItemID)) {
+				sprintf_s(reloClicky, anchor.name);
 				if (UseClickyByItemName(reloClicky)) {
 					return;
 				}
@@ -450,18 +447,18 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 
 	// Evac - multiple AA options
 	if (ci_equals(Arg, "evac")) {
-		for (size_t i = 0; i < iNumEvacAAs; i++) {
+		for(const auto& evacAA : evacAAs) {
 			// if we're in a group our size will be 1 or greater
 			// "solo" returns 0
-			const int groupsize = GroupSize();
-			if (groupsize > 0) {
+			const int iGroupSize = GroupSize();
+			if (iGroupSize > 0) {
 				if (ActivateAAByName("Exodus")) {
 					return;
 				}
 			}
 
-			if (!groupsize && !ci_equals(evacAAs[i].name, "exodus")) {
-				if (ActivateAAByName(evacAAs[i].name)) {
+			if (!iGroupSize && !ci_equals(evacAA.name, "exodus")) {
+				if (ActivateAAByName(evacAA.name)) {
 					return;
 				}
 			}
@@ -494,7 +491,7 @@ void ReloCmd(PlayerClient* pChar, char* szLine) {
 	WriteChatf(PLUGIN_MSG "\arPlease do \ao\"\ay/relocate help\ao\"\ax for more information.\aw");
 }
 
-void TransloCmd(PlayerClient* pChar, char* szLine) {
+void TransloCmd(const PlayerClient* pChar, const char* szLine) {
 	if (!InGame()) {
 		return;
 	}
@@ -634,7 +631,7 @@ PLUGIN_API void OnPulse() {
 	}
 }
 
-PLUGIN_API void SetGameState(unsigned long GameState) {
+PLUGIN_API void SetGameState(const unsigned long GameState) {
 	if (GameState != GAMESTATE_INGAME) {
 		bAmConverting = false;
 		needsUsing = false;
@@ -657,7 +654,7 @@ bool StatusItemCheck(const char* szItemName) {
 }
 
 bool UseClickyByItemName(const char* pItem) {
-	if (ItemClient* item = FindItemByName(pItem)) {
+	if (const ItemClient* item = FindItemByName(pItem)) {
 		if (EQ_Spell* itemSpell = GetSpellByID(item->GetSpellID(ItemSpellType_Clicky))) {
 			if (ItemReady(item->GetName())) {
 				UseItem(item->GetName());
@@ -669,7 +666,7 @@ bool UseClickyByItemName(const char* pItem) {
 }
 
 bool IsClickyReadyByItemName(const char* pItem) {
-	if (ItemClient* item = FindItemByName(pItem)) {
+	if (const ItemClient* item = FindItemByName(pItem)) {
 		if (EQ_Spell* itemSpell = GetSpellByID(item->GetSpellID(ItemSpellType_Clicky))) {
 			return ItemReady(item->GetName());
 		}
@@ -696,6 +693,7 @@ CAltAbilityData* AltAbility(const char* szAltName) {
 	}
 	return nullptr;
 }
+
 void BardStopSinging() {
 	if (pLocalPlayer->GetClass() == Bard) {
 		EzCommand("/stopsong");
@@ -705,6 +703,7 @@ void BardStopSinging() {
 		WriteChatf(PLUGIN_MSG "We are going to /stopsong and /twist off, to use our relocate items.");
 	}
 }
+
 bool CastingCheck() {
 	if (pLocalPlayer->GetClass() == Bard) {
 		BardStopSinging();
@@ -712,6 +711,7 @@ bool CastingCheck() {
 	}
 	return Casting();
 }
+
 bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 	if (!InGame() || !pLocalPlayer || GlobalLastTimeUsed >= GetTickCount64() || IsSpellBookOpen() || IAmDead()) {
 		return false;
@@ -725,10 +725,11 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 			if (const char* pName = pCDBStr->GetString(pAbility->nName, eAltAbilityName)) {
 				if (ci_equals(szLine, pName)) {
 					if (pAbility->SpellID != -1) {
-						if (EQ_Spell* myAltAbility = GetSpellByID(pAbility->SpellID)) {
+						if (const EQ_Spell* myAltAbility = GetSpellByID(pAbility->SpellID)) {
 							if (myAltAbility->CastTime && Moving(pLocalPlayer)) {
 								return false;
 							}
+							
 							if (DiscReady(myAltAbility)) {
 								return pAltAdvManager->IsAbilityReady(pLocalPC, pAbility, 0);
 							}
@@ -743,7 +744,7 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 
 int GroupSize() {
 	if (pLocalPC && pLocalPC->Group) {
-		return pLocalPC->Group->GetNumberOfMembers();
+		return static_cast<int>(pLocalPC->Group->GetNumberOfMembers());
 	}
 	return 0;
 }
@@ -756,12 +757,8 @@ unsigned int MyTargetID() {
 	return pTarget ? pTarget->SpawnID : 0;
 }
 
-PlayerClient* Me() {
-	return pLocalPlayer;
-}
-
 bool ImDucking() {
-	return Me()->StandState == STANDSTATE_DUCK;
+	return pLocalPlayer && pLocalPlayer->StandState == STANDSTATE_DUCK;
 }
 
 bool Casting() {
@@ -777,13 +774,14 @@ bool ItemReady(const char* szItem) {
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return false;
 	}
+	
 	if (pLocalPC->GetClass() != Bard && Casting()) {
 		return false;
 	}
 
 	if (ItemClient* item = FindItemByName(szItem, true)) {
 		if (item->GetSpellRecastTime(ItemSpellType_Clicky) != -1) {
-			uint32_t timer = GetItemTimer(item);
+			const uint32_t timer = GetItemTimer(item);
 			if (timer == 0 && !Moving(pLocalPlayer)) {
 				return true;
 			}
@@ -792,6 +790,7 @@ bool ItemReady(const char* szItem) {
 
 	return false;
 }
+
 void UseItem(const char* pItem) {
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return;
@@ -812,18 +811,19 @@ bool IAmDead() {
 	return pLocalPlayer && pLocalPlayer->RespawnTimer;
 }
 
-bool Invis(PlayerClient* pSpawn) {
+bool Invis(const PlayerClient* pSpawn) {
 	return pSpawn->HideMode;
 }
 
-bool DiscReady(EQ_Spell* pSpell) {
+bool DiscReady(const EQ_Spell* pSpell) {
 	if (!InGame()) {
 		return false;
 	}
-	time_t timeNow = time(NULL);
+	const time_t timeNow = time(nullptr);
 
 	if (pLocalPC->GetCombatAbilityTimer(pSpell->ReuseTimerIndex, pSpell->SpellGroup) < timeNow) {
 		return true;
 	}
+	
 	return false;
 }
