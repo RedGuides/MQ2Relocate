@@ -313,12 +313,12 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 		return;
 	}
 
-	// Try convertible teleport items (Wishing Lamp, Zueria Slide, etc)
+	// Try convertible teleport items (Wishing Lamp, Zueria Slide, etc.)
 	if (HandleConvertibleTeleport(Arg)) {
 		return;
 	}
 
-	// Try simple item teleports (brell, bronze, etc)
+	// Try simple item teleports (brell, bronze, etc.)
 	if (HandleSimpleItemTeleport(Arg)) {
 		return;
 	}
@@ -731,7 +731,7 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 							}
 							
 							if (DiscReady(myAltAbility)) {
-								return pAltAdvManager->IsAbilityReady(pLocalPC, pAbility, 0);
+								return pAltAdvManager->IsAbilityReady(pLocalPC, pAbility, nullptr);
 							}
 						}
 					}
