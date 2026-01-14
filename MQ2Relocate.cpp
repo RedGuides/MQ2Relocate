@@ -199,6 +199,7 @@ constexpr SimpleItemTeleport simpleItems[] = {
 	{ "umbral", "Umbral Plains Mushroom" },
 	{ "loio", "Broken Spear of Ill Omen" },
 	{ "scarredgrove", "Tunare's Lily" },
+	{ "ruinedrelic", "Tsikut's Crystallized Magic" },
 };
 constexpr size_t iSimpleTeleportItems = std::size(simpleItems);
 
@@ -384,7 +385,7 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 				return;
 			}
 		}
-		
+
 		WriteChatf(PLUGIN_MSG "\arWe don't have a way to \ayOrigin\ax at the moment\aw.");
 		return;
 	}
@@ -729,7 +730,7 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 							if (myAltAbility->CastTime && Moving(pLocalPlayer)) {
 								return false;
 							}
-							
+
 							if (DiscReady(myAltAbility)) {
 								return pAltAdvManager->IsAbilityReady(pLocalPC, pAbility, nullptr);
 							}
@@ -774,7 +775,7 @@ bool ItemReady(const char* szItem) {
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return false;
 	}
-	
+
 	if (pLocalPC->GetClass() != Bard && Casting()) {
 		return false;
 	}
@@ -824,6 +825,6 @@ bool DiscReady(const EQ_Spell* pSpell) {
 	if (pLocalPC->GetCombatAbilityTimer(pSpell->ReuseTimerIndex, pSpell->SpellGroup) < timeNow) {
 		return true;
 	}
-	
+
 	return false;
 }
