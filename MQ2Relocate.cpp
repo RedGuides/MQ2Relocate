@@ -103,7 +103,7 @@ bool HandleConvertibleTeleport(const char* arg) {
 				// Check if we already have the converted destination
 				const char* fullName = item.destinations[j].fullName;
 				if (FindItemByName(fullName, true)) {
-					UseItem(fullName);
+					UseClickyByItemName(fullName);
 				}
 				else {
 					// Need to convert
