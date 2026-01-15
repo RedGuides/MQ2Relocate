@@ -121,30 +121,29 @@ bool HandleConvertibleTeleport(const char* arg) {
 #pragma endregion ConvertibleItems
 
 #pragma region AATeleport
-static struct AATeleport {
+struct AATeleport {
 	const char* aaName;
 	int altActID;
 	const char* message;
-	bool bNeedTargetName; // For translocate
-}
+};
 
-aaByName[] = {
-	{ "Gate", 1217, "\agRelocating with: \ayGate AA\aw.", false },
-	{ "Origin", 331, "\agRelocating with: \ayOrigin AA\aw.", false },
-	{ "Throne of Heroes", 511, "\agRelocating to \agGuild Lobby\aw with: \ayThrone of Heroes AA\aw.", false },
-	{ "Harmonic Dissonance", 574, "\agRelocating to \agTheater of Blood\aw with: \ayHarmonic Dissonance AA\aw.", false },
-	{ "Teleport", 9704, "\agTeleporting surrounding allies with: \ayTeleport AA\aw.", false },
-	{ "Translocate", 9703, "\agTranslocating \ay%s\aw with: \ayTranslocate AA\aw.", true }
+static constexpr AATeleport aaByName[] = {
+	{ "Gate", 1217, "\agRelocating with: \ayGate AA\aw." },
+	{ "Origin", 331, "\agRelocating with: \ayOrigin AA\aw." },
+	{ "Throne of Heroes", 511, "\agRelocating to \agGuild Lobby\aw with: \ayThrone of Heroes AA\aw." },
+	{ "Harmonic Dissonance", 574, "\agRelocating to \agTheater of Blood\aw with: \ayHarmonic Dissonance AA\aw." },
+	{ "Teleport", 9704, "\agTeleporting surrounding allies with: \ayTeleport AA\aw."},
 };
 
 constexpr size_t iNumAATeleports = std::size(aaByName);
 
 bool ActivateAAByName(const char* name) {
-	for(const auto& i : aaByName) {
+	for (const auto& i : aaByName) {
 		if (ci_equals(i.aaName, name)) {
 			if (AltAbility(i.aaName) && AltAbility(i.aaName)->CurrentRank > 0) {
 				if (AltAbilityReady(i.aaName)) {
 					DoCommandf("/alt act %d", i.altActID);
+					WriteChatf(PLUGIN_MSG "%s", i.message);
 					return true;
 				}
 				else {
@@ -163,13 +162,13 @@ bool ActivateAAByName(const char* name) {
 #pragma endregion AATeleport
 
 #pragma region EvacAA
-static struct EvacAA {
+struct EvacAA {
 	const char* name;
 	int altActID;
 	const char* message;
-}
+};
 
-evacAAs[] = {
+static constexpr EvacAA evacAAs[] = {
 	{ "Stealthy Getaway", 789, "\agSelf Evac with: \ayStealthy Getaway AA\aw." },
 	{ "Abscond", 490, "\agSelf Evac with: \ayAbscond AA\aw." },
 	{ "Egress", 8602, "\agSelf Evac with: \ayEgress AA\aw." },
@@ -204,22 +203,37 @@ constexpr SimpleItemTeleport simpleItems[] = {
 constexpr size_t iSimpleTeleportItems = std::size(simpleItems);
 
 bool HandleSimpleItemTeleport(const char* arg) {
-	return std::any_of(std::begin(simpleItems), std::end(simpleItems),
-	[arg](const SimpleItemTeleport& simpleItem) {
-		return ci_equals(simpleItem.arg, arg);
-		});
+	for (const auto& item : simpleItems) {
+		if (ci_equals(item.arg, arg)) {
+			if (!FindItemByName(item.itemName)) {
+				WriteChatf(PLUGIN_MSG "\arYou do not appear to have a %s.", item.itemName);
+				return false;
+			}
+
+			if (IsClickyReadyByItemName(item.itemName)) {
+				sprintf_s(reloClicky, item.itemName);
+				if (UseClickyByItemName(reloClicky)) {
+					return true;
+				}
+			}
+			WriteChatf(PLUGIN_MSG "\ar%s is not ready.", item.itemName);
+			return false;
+		}
+	}
+
+	return false;
 }
 #pragma endregion SimpleTeleportItems
 
 #pragma region Gate
-constexpr char* gateItems[] = {
+constexpr const char* gateItems[] = {
 	"Bulwark of Many Portals",
 	"Philter of Major Translocation",
 	"Gate Potion"
 };
 constexpr size_t iNumGateItems = std::size(gateItems);
 
-constexpr char* gateClasses[] = {
+constexpr const char* gateClasses[] = {
 	"CLR", "DRU", "SHM", "NEC", "WIZ", "MAG", "ENC"
 };
 
@@ -237,32 +251,30 @@ bool AmIAGateClass() {
 #pragma endregion Gate
 
 #pragma region PoKItems
-static struct pokItem {
+struct PokItem {
 	const char* itemName;
 	bool bNeedQuintessence;
-}
+};
 
-pokItems[] = {
+static constexpr PokItem pokItems[] = {
 	{ "Drunkard's Stein", false },
 	{ "Brick of Knowledge", false },
 	{ "The Binden Concerrentia", true },
 	{ "The Fabled Binden Concerrentia", true },
 };
-
 constexpr size_t iNumPokItems = std::size(pokItems);
 #pragma endregion PoKItems
 
 #pragma region Anchors
-static struct AnchorDevice {
+struct AnchorDevice {
 	const char* name;
 	int anchorItemID;
-}
+};
 
-anchors[] = {
+static constexpr AnchorDevice anchors[] = {
 	{ "Primary Anchor Transport Device", 52584 },
 	{ "Secondary Anchor Transport Device", 52585 }
 };
-
 constexpr size_t iNumAnchors = std::size(anchors);
 
 #pragma endregion Anchors
@@ -292,7 +304,7 @@ void Help() {
 	WriteChatf(PLUGIN_MSG "/relocate \agnro2\aw to use your \ayNorthern Desert Outlook Device\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agumbral\aw to use your \ayUmbral Plains Mushroom\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agshadow haven\aw to use your \ayLost Turnip Sign\aw.");
-	WriteChatf(PLUGIN_MSG "/relocate \agscarredgrove\aw to use your \ayTunare's Lilly\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agscarredgrove\aw to use your \ayTunare's Lily\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agskyshrine\aw to use your \aySkyshrine Crystal\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agevac\aw to use your \ay Group Evac AA\aw (if you are in a group) or your \ay Personal Evac AA\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agteleport\aw to use your \ay AoE Teleport AA\aw.");
@@ -326,7 +338,7 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 
 	if (ci_equals(Arg, "pok")) {
 		// we want to use the options that don't require a consumable first
-		for(const auto& pokItem : pokItems) {
+		for (const auto& pokItem : pokItems) {
 			if (FindItemByName(pokItem.itemName)
 				&& !pokItem.bNeedQuintessence
 				&& IsClickyReadyByItemName(pokItem.itemName)) {
@@ -338,7 +350,7 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 		}
 
 		// we want to use the options that do require a consumable last
-		for(const auto& pokItem : pokItems) {
+		for (const auto& pokItem : pokItems) {
 			if (FindItemByName(pokItem.itemName)
 				&& pokItem.bNeedQuintessence
 				&& FindItemCountByName("Quintessence of Knowledge")
@@ -362,7 +374,7 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 			}
 		}
 
-		for(auto& gateItem : gateItems) {
+		for (auto& gateItem : gateItems) {
 			if (UseClickyByItemName(gateItem)) {
 				return;
 			}
@@ -393,7 +405,7 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 	// Anchor - try primary then secondary
 	// anchor1 and anchor2 are handled in SimpleItem
 	if (ci_equals(Arg, "anchor")) {
-		for(const auto& anchor : anchors) {
+		for (const auto& anchor : anchors) {
 			if (IsClickyReadyByItemName(anchor.name) && !FindItemCountByID(anchor.anchorItemID)) {
 				sprintf_s(reloClicky, anchor.name);
 				if (UseClickyByItemName(reloClicky)) {
@@ -435,20 +447,19 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 
 	// Lobby AA
 	if (ci_equals(Arg, "lobby")) {
-		ActivateAAByName("lobby");
+		ActivateAAByName("Throne of Heroes");
 		return;
 	}
 
 	// Blood AA
 	if (ci_equals(Arg, "blood")) {
-		if (ActivateAAByName("Harmonic Dissonance")) {
-			return;
-		}
+		ActivateAAByName("Harmonic Dissonance");
+		return;
 	}
 
 	// Evac - multiple AA options
 	if (ci_equals(Arg, "evac")) {
-		for(const auto& evacAA : evacAAs) {
+		for (const auto& evacAA : evacAAs) {
 			// if we're in a group our size will be 1 or greater
 			// "solo" returns 0
 			const int iGroupSize = GroupSize();
@@ -482,9 +493,8 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 
 	// Teleport AA
 	if (ci_equals(Arg, "teleport")) {
-		if (ActivateAAByName("Teleport")) {
-			return;
-		}
+		ActivateAAByName("Teleport");
+		return;
 	}
 
 	// If we got here, invalid argument
@@ -626,13 +636,13 @@ PLUGIN_API void OnPulse() {
 	}
 
 	if (needsUsing && FindItemByName(convertoption, true)) {
-		UseItem(convertoption);
+		UseClickyByItemName(convertoption);
 		needsUsing = false;
 		sprintf_s(convertoption, "");
 	}
 }
 
-PLUGIN_API void SetGameState(const unsigned long GameState) {
+PLUGIN_API void SetGameState(const int GameState) {
 	if (GameState != GAMESTATE_INGAME) {
 		bAmConverting = false;
 		needsUsing = false;
