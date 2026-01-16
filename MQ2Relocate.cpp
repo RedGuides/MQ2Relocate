@@ -97,7 +97,8 @@ bool HandleConvertibleTeleport(const char* arg) {
 				// Check if we have the base item
 				if (!FindItemByName(item.itemPrefix)) {
 					WriteChatf(PLUGIN_MSG "\arYou do not appear to have a %s.", item.itemPrefix);
-					return false;
+					// return true because it is a valid option, we just dont have it.
+					return true;
 				}
 
 				// Check if we already have the converted destination
@@ -106,6 +107,15 @@ bool HandleConvertibleTeleport(const char* arg) {
 					UseClickyByItemName(fullName);
 				}
 				else {
+					// if we did find the item prefix, but didn't find the full itemw
+					// we need to check if it is in the keyring, because we can't convert in the keyring
+					if (const auto baseItem = FindItemByName(item.itemPrefix)) {
+						if (baseItem->GetItemLocation().IsKeyRingLocation()) {
+							WriteChatf(PLUGIN_MSG "\ar%s is in your \ag\"\ayTeleport Item Keyring\ag\"\ar, but can only be converted from regular inventory slots.", item.itemPrefix);
+							// return true because it is a valid option, we just can't convert it.
+							return true;
+						}
+					}
 					// Need to convert
 					bAmConverting = true;
 					sprintf_s(convertoption, MAX_STRING, fullName);
