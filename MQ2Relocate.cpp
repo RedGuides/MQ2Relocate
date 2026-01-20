@@ -205,7 +205,7 @@ constexpr SimpleItemTeleport simpleItems[] = {
 	{ "crystal", "Froststone Crystal Resonator" },
 	{ "laurion", "Laurion Inn Lute" },
 	{ "nro2", "Northern Desert Outlook Device" },
-	{ "shadow haven", "Lost Turnip Sign" },
+	{ "shadowhaven", "Lost Turnip Sign" },
 	{ "skyshrine", "Skyshrine Crystal" },
 	{ "umbral", "Umbral Plains Mushroom" },
 	{ "loio", "Broken Spear of Ill Omen" },
@@ -318,7 +318,8 @@ void Help()
 	WriteChatf(PLUGIN_MSG "/relocate \aglaurion\aw to use your \ayLaurion Inn Lute\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agnro2\aw to use your \ayNorthern Desert Outlook Device\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agumbral\aw to use your \ayUmbral Plains Mushroom\aw.");
-	WriteChatf(PLUGIN_MSG "/relocate \agshadow haven\aw to use your \ayLost Turnip Sign\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agruinedrelic\aw to use your \ayTsikut's Crystallized Magic\aw.");
+	WriteChatf(PLUGIN_MSG "/relocate \agshadowhaven\aw to use your \ayLost Turnip Sign\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agscarredgrove\aw to use your \ayTunare's Lily\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agskyshrine\aw to use your \aySkyshrine Crystal\aw.");
 	WriteChatf(PLUGIN_MSG "/relocate \agevac\aw to use your \ay Group Evac AA\aw (if you are in a group) or your \ay Personal Evac AA\aw.");
