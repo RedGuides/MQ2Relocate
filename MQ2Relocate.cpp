@@ -89,7 +89,8 @@ constexpr ConvertibleTeleportItem convertibleItems[] = {
 };
 constexpr size_t iNumConvertibleItems = std::size(convertibleItems);
 
-bool HandleConvertibleTeleport(const char* arg) {
+bool HandleConvertibleTeleport(const char* arg)
+{
 	for (const auto& item : convertibleItems) {
 		// Check if this arg matches any destination for this item
 		for (int j = 0; j < item.numDestinations; j++) {
@@ -147,7 +148,8 @@ static constexpr AATeleport aaByName[] = {
 
 constexpr size_t iNumAATeleports = std::size(aaByName);
 
-bool ActivateAAByName(const char* name) {
+bool ActivateAAByName(const char* name)
+{
 	for (const auto& i : aaByName) {
 		if (ci_equals(i.aaName, name)) {
 			if (AltAbility(i.aaName) && AltAbility(i.aaName)->CurrentRank > 0) {
@@ -212,7 +214,8 @@ constexpr SimpleItemTeleport simpleItems[] = {
 };
 constexpr size_t iSimpleTeleportItems = std::size(simpleItems);
 
-bool HandleSimpleItemTeleport(const char* arg) {
+bool HandleSimpleItemTeleport(const char* arg)
+{
 	for (const auto& item : simpleItems) {
 		if (ci_equals(item.arg, arg)) {
 			if (!FindItemByName(item.itemName)) {
@@ -247,7 +250,8 @@ constexpr const char* gateClasses[] = {
 	"CLR", "DRU", "SHM", "NEC", "WIZ", "MAG", "ENC"
 };
 
-bool AmIAGateClass() {
+bool AmIAGateClass()
+{
 	const char* playerCode = pLocalPlayer->GetClassThreeLetterCode();
 	if (!playerCode) {
 		return false;
@@ -289,7 +293,8 @@ constexpr size_t iNumAnchors = std::size(anchors);
 
 #pragma endregion Anchors
 
-void Help() {
+void Help()
+{
 	WriteChatf(PLUGIN_MSG "Welcome to MQ2Relocate!");
 	WriteChatf(PLUGIN_MSG "By \agSic\aw & \aoChatWithThisName\aw Exclusively for \arRedGuides\aw.");
 	WriteChatf(PLUGIN_MSG "Valid \aoRelocate\ax options are:\aw");
@@ -323,7 +328,8 @@ void Help() {
 	WriteChatf(PLUGIN_MSG "/translocate\aw \arRedBot\aw to \ayTranslocate\aw \arRedBot\aw to their bind.");
 }
 
-void ReloCmd(const PlayerClient* pChar, const char* szLine) {
+void ReloCmd(const PlayerClient* pChar, const char* szLine)
+{
 	if (!InGame()) {
 		return;
 	}
@@ -512,7 +518,8 @@ void ReloCmd(const PlayerClient* pChar, const char* szLine) {
 	WriteChatf(PLUGIN_MSG "\arPlease do \ao\"\ay/relocate help\ao\"\ax for more information.\aw");
 }
 
-void TransloCmd(const PlayerClient* pChar, const char* szLine) {
+void TransloCmd(const PlayerClient* pChar, const char* szLine)
+{
 	if (!InGame()) {
 		return;
 	}
@@ -583,12 +590,14 @@ void TransloCmd(const PlayerClient* pChar, const char* szLine) {
 	pTarget = desiredTarget;
 }
 
-bool HaveAlias(const std::string& aliasName) {
+bool HaveAlias(const std::string& aliasName)
+{
 	const std::string alias = GetPrivateProfileString("Aliases", aliasName, "None", gPathMQini);
 	return alias != "None";
 }
 
-PLUGIN_API void InitializePlugin() {
+PLUGIN_API void InitializePlugin()
+{
 	if (HaveAlias("/relocate")) {
 		WriteChatf(PLUGIN_MSG "\arIt appears you already have an Alias for \ap/relocate\ar please type \"\ay/alias /relocate delete\ar\" then reload this plugin.");
 		EzCommand("/timed 10 /plugin MQ2Relocate Unload");
@@ -605,12 +614,14 @@ PLUGIN_API void InitializePlugin() {
 	AddCommand("/translocate", TransloCmd, false, true, true);
 }
 
-PLUGIN_API void ShutdownPlugin() {
+PLUGIN_API void ShutdownPlugin()
+{
 	RemoveCommand("/relocate");
 	RemoveCommand("/translocate");
 }
 
-PLUGIN_API void OnPulse() {
+PLUGIN_API void OnPulse()
+{
 	if (++iPulse < iPulseDelay) {
 		return;
 	}
@@ -652,7 +663,8 @@ PLUGIN_API void OnPulse() {
 	}
 }
 
-PLUGIN_API void SetGameState(const int GameState) {
+PLUGIN_API void SetGameState(const int GameState)
+{
 	if (GameState != GAMESTATE_INGAME) {
 		bAmConverting = false;
 		needsUsing = false;
@@ -660,7 +672,8 @@ PLUGIN_API void SetGameState(const int GameState) {
 	}
 }
 
-bool StatusItemCheck(const char* szItemName) {
+bool StatusItemCheck(const char* szItemName)
+{
 	if (!FindItemByName(szItemName)) {
 		WriteChatf(PLUGIN_MSG "\arYou do not have a \ay%s\aw!", szItemName);
 		return false;
@@ -674,7 +687,8 @@ bool StatusItemCheck(const char* szItemName) {
 	return UseClickyByItemName(szItemName);
 }
 
-bool UseClickyByItemName(const char* pItem) {
+bool UseClickyByItemName(const char* pItem)
+{
 	if (const ItemClient* item = FindItemByName(pItem)) {
 		if (EQ_Spell* itemSpell = GetSpellByID(item->GetSpellID(ItemSpellType_Clicky))) {
 			if (ItemReady(item->GetName())) {
@@ -686,7 +700,8 @@ bool UseClickyByItemName(const char* pItem) {
 	return false;
 }
 
-bool IsClickyReadyByItemName(const char* pItem) {
+bool IsClickyReadyByItemName(const char* pItem)
+{
 	if (const ItemClient* item = FindItemByName(pItem)) {
 		if (EQ_Spell* itemSpell = GetSpellByID(item->GetSpellID(ItemSpellType_Clicky))) {
 			return ItemReady(item->GetName());
@@ -694,15 +709,19 @@ bool IsClickyReadyByItemName(const char* pItem) {
 	}
 	return false;
 }
-bool IsTargetPlayer() {
+
+bool IsTargetPlayer()
+{
 	return pTarget && pTarget->Type == SPAWN_PLAYER;
 }
 
-inline bool InGame() {
+inline bool InGame()
+{
 	return (GetGameState() == GAMESTATE_INGAME && pLocalPC && pLocalPlayer && GetPcProfile());
 }
 
-CAltAbilityData* AltAbility(const char* szAltName) {
+CAltAbilityData* AltAbility(const char* szAltName)
+{
 	for (int nAbility = 0; nAbility < AA_CHAR_MAX_REAL; nAbility++) {
 		if (CAltAbilityData* pAbility = GetAAById(pLocalPC->GetAlternateAbilityId(nAbility), pLocalPlayer->Level)) {
 			if (const char* pName = pCDBStr->GetString(pAbility->nName, eAltAbilityName)) {
@@ -715,7 +734,8 @@ CAltAbilityData* AltAbility(const char* szAltName) {
 	return nullptr;
 }
 
-void BardStopSinging() {
+void BardStopSinging()
+{
 	if (pLocalPlayer->GetClass() == Bard) {
 		EzCommand("/stopsong");
 		if (IsPluginLoaded("mq2twist")) {
@@ -725,7 +745,8 @@ void BardStopSinging() {
 	}
 }
 
-bool CastingCheck() {
+bool CastingCheck()
+{
 	if (pLocalPlayer->GetClass() == Bard) {
 		BardStopSinging();
 		return false;
@@ -733,7 +754,8 @@ bool CastingCheck() {
 	return Casting();
 }
 
-bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
+bool AltAbilityReady(const char* szLine, const unsigned long TargetID)
+{
 	if (!InGame() || !pLocalPlayer || GlobalLastTimeUsed >= GetTickCount64() || IsSpellBookOpen() || IAmDead()) {
 		return false;
 	}
@@ -763,35 +785,42 @@ bool AltAbilityReady(const char* szLine, const unsigned long TargetID) {
 	return false;
 }
 
-int GroupSize() {
+int GroupSize()
+{
 	if (pLocalPC && pLocalPC->Group) {
 		return static_cast<int>(pLocalPC->Group->GetNumberOfMembers());
 	}
 	return 0;
 }
 
-PlayerClient* MyTarget() {
+PlayerClient* MyTarget()
+{
 	return pTarget;
 }
 
-unsigned int MyTargetID() {
+unsigned int MyTargetID()
+{
 	return pTarget ? pTarget->SpawnID : 0;
 }
 
-bool ImDucking() {
+bool ImDucking()
+{
 	return pLocalPlayer && pLocalPlayer->StandState == STANDSTATE_DUCK;
 }
 
-bool Casting() {
+bool Casting()
+{
 	return pLocalPlayer->CastingData.IsCasting();
 }
 
-bool Moving(PlayerClient* pSpawn) {
+bool Moving(PlayerClient* pSpawn)
+{
 	// 0.01f gets reported when levitating
 	return FindSpeed(pSpawn) >= 0.01f;
 }
 
-bool ItemReady(const char* szItem) {
+bool ItemReady(const char* szItem)
+{
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return false;
 	}
@@ -812,7 +841,8 @@ bool ItemReady(const char* szItem) {
 	return false;
 }
 
-void UseItem(const char* pItem) {
+void UseItem(const char* pItem)
+{
 	if (GlobalLastTimeUsed >= GetTickCount64()) {
 		return;
 	}
@@ -824,19 +854,23 @@ void UseItem(const char* pItem) {
 	GlobalLastTimeUsed = GetTickCount64() + GlobalSkillDelay;
 }
 
-bool IsSpellBookOpen() {
+bool IsSpellBookOpen()
+{
 	return pSpellBookWnd->IsVisible();
 }
 
-bool IAmDead() {
+bool IAmDead()
+{
 	return pLocalPlayer && pLocalPlayer->RespawnTimer;
 }
 
-bool Invis(const PlayerClient* pSpawn) {
+bool Invis(const PlayerClient* pSpawn)
+{
 	return pSpawn->HideMode;
 }
 
-bool DiscReady(const EQ_Spell* pSpell) {
+bool DiscReady(const EQ_Spell* pSpell)
+{
 	if (!InGame()) {
 		return false;
 	}
