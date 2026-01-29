@@ -240,9 +240,9 @@ bool HandleSimpleItemTeleport(const char* arg)
 
 #pragma region Gate
 constexpr const char* gateItems[] = {
-	"Bulwark of Many Portals",
 	"Philter of Major Translocation",
 	"Gate Potion"
+	"Bulwark of Many Portals",
 };
 constexpr size_t iNumGateItems = std::size(gateItems);
 
